@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from algorithm_kk import algorithm_kk
+from lab_output import write_lab_output
 from orchestrator import orchestrator_partitioning
 from testing import process_single_dataset, run_tests, validate_partitions
 
@@ -56,6 +57,37 @@ class PartitioningTests(unittest.TestCase):
             path.write_text("1\n1 2\n", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "solver failed"):
                 run_tests(path, Mock(side_effect=RuntimeError("solver failed")))
+
+    def test_benchmark_and_lab_share_the_dataset_format(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "data.txt"
+            path.write_text("\n1\n\n0 0\t5 5\n", encoding="utf-8-sig")
+            _, relative_range, _, _ = run_tests(path, algorithm_kk)
+            self.assertEqual(relative_range, 0)
+            result = write_lab_output(path, 2, algorithm_kk)
+            previous = result.read_bytes()
+
+            for content, message in (
+                ("1\n0 -1\n", "negative number"),
+                ("1\n0 text\n", "invalid integer"),
+                ("1\n0 1\n2 3\n", "count does not match"),
+            ):
+                with self.subTest(content=content):
+                    path.write_text(content, encoding="utf-8")
+                    rows = []
+                    with self.assertRaisesRegex(RuntimeError, message):
+                        run_tests(path, lambda values, k, metadata: [values, []], records=rows)
+                    self.assertEqual(rows, [])
+                    with self.assertRaisesRegex(ValueError, message):
+                        write_lab_output(path, 2, algorithm_kk)
+                    self.assertEqual(result.read_bytes(), previous)
+
+    def test_pairwise_metric_handles_unsorted_and_repeated_loads(self):
+        groups = [[5], [1], [1], []]
+        _, _, normalized_mean, _ = process_single_dataset(
+            [5, 1, 1], lambda values, k: groups, 4, 1
+        )
+        self.assertAlmostEqual(normalized_mean, 15 / (6 * 7))
 
 
 if __name__ == "__main__":

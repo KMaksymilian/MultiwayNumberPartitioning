@@ -151,8 +151,8 @@ def run_experiments(seed=0, quick=False, settings=None, out_dir=None):
         part = run_scenario(distribution, n, k, settings["cvs"], settings["num_datasets"],
                             settings["mean"], settings["time_limit"], seed)
         records += part
-        print(f"[{i}/{len(scenarios)}] {distribution}, n={n}, k={k}: {len(part)} zbiorów, "
-              f"{time.perf_counter() - t0:.0f} s (łącznie {time.perf_counter() - start:.0f} s)")
+        print(f"[{i}/{len(scenarios)}] {distribution}, n={n}, k={k}: {len(part)} datasets, "
+              f"{time.perf_counter() - t0:.0f} s ({time.perf_counter() - start:.0f} s total)")
 
     results = {
         "seed": seed,
@@ -169,7 +169,7 @@ def run_experiments(seed=0, quick=False, settings=None, out_dir=None):
 
     report = print_report(results)
     (out_dir / "report.md").write_text(report, encoding="utf-8")
-    print(f"\nWyniki zapisane w: {out_dir}")
+    print(f"\nResults saved to {out_dir}")
     return results
 
 
@@ -248,24 +248,24 @@ def _wins(records, d_a, d_b):
 def section_settings(results):
     s, env = results["settings"], results["environment"]
     return [
-        "## 0. Ustawienia",
+        "## Settings",
         "",
-        f"- seed: {results['seed']}, data: {results['date']}, czas całego badania: "
+        f"- Seed {results['seed']}, date {results['date']}, total runtime "
         f"{results['duration_s'] / 60:.1f} min",
-        f"- rozkłady: {', '.join(s['distributions'])}; n: {s['ns']}; k: {s['ks']}",
-        f"- zadane CV: {s['cvs']}",
-        f"- zbiorów na (rozkład, n, k, CV): {s['num_datasets']}; średnia: {s['mean']}; "
-        f"limit czasu LP: {s['time_limit']} s",
-        f"- liczba wszystkich zbiorów: {len(results['records'])}",
-        f"- progi orkiestratora: {results['thresholds']}",
-        f"- środowisko: Python {env['python']}, PuLP {env['pulp']}, highspy {env['highspy']}, "
+        f"- Distributions {', '.join(s['distributions'])}, n = {s['ns']}, k = {s['ks']}",
+        f"- Target CV values {s['cvs']}",
+        f"- {s['num_datasets']} datasets per (distribution, n, k, CV), mean {s['mean']}, "
+        f"LP time limit {s['time_limit']} s",
+        f"- {len(results['records'])} datasets in total",
+        f"- Orchestrator thresholds {results['thresholds']}",
+        f"- Environment Python {env['python']}, PuLP {env['pulp']}, highspy {env['highspy']}, "
         f"{env['platform']}, {env['processor']}",
     ]
 
 
 def section_generator(records, thresholds):
     """Measured vs target CV and the share of datasets above each threshold."""
-    lines = ["## 1. Zmierzone CV a zadane CV", ""]
+    lines = ["## Measured and target CV", ""]
     rows = []
     for (dist, n), group in sorted(_groups(records, ("distribution", "n")).items()):
         cvs = [r["measured_cv"] for r in group]
@@ -273,10 +273,10 @@ def section_generator(records, thresholds):
         ones = statistics.mean(r["num_ones"] / r["n"] for r in group)
         rows.append([dist, n, len(group), _fmt(min(cvs)), _fmt(statistics.median(cvs)),
                      _fmt(max(cvs)), *above, f"{ones:.1%}"])
-    lines += _table(["Rozkład", "n", "zbiory", "min CV", "mediana CV", "max CV",
-                     *[f"CV > {t}" for t in thresholds], "udział jedynek"], rows)
+    lines += _table(["Distribution", "n", "Datasets", "Min CV", "Median CV", "Max CV",
+                     *[f"CV > {t}" for t in thresholds], "Share of ones"], rows)
 
-    lines += ["", "Średnie zmierzone CV dla wybranych zadanych CV:", ""]
+    lines += ["", "Mean measured CV for selected targets", ""]
     targets = [cv for cv in (0.5, 1.0, 2.0, 3.0, 4.0, 5.0)
                if any(r["target_cv"] == cv for r in records)]
     rows = []
@@ -286,13 +286,13 @@ def section_generator(records, thresholds):
             vals = [r["measured_cv"] for r in group if r["target_cv"] == cv]
             row.append(_fmt(statistics.mean(vals)) if vals else "–")
         rows.append(row)
-    lines += _table(["Rozkład", "n", *[f"zadane {cv:g}" for cv in targets]], rows)
+    lines += _table(["Distribution", "n", *[f"Target {cv:g}" for cv in targets]], rows)
     return lines
 
 
 def section_orchestrator(records, thresholds):
     """Main table: orchestrator with each threshold vs KK."""
-    lines = ["## 2. Orkiestrator a KK (dla każdego progu)", ""]
+    lines = ["## Orchestrator versus KK by threshold", ""]
     rows = []
     for t in thresholds:
         for (dist, n, k), group in sorted(_groups(records, ("distribution", "n", "k")).items()):
@@ -309,17 +309,17 @@ def section_orchestrator(records, thresholds):
                 _fmt(1000 * _median([r["kk_time"] for r in group])),
                 _fmt(1000 * _median([o[2] for o in orch])),
             ])
-    lines += _table(["Próg", "Rozkład", "n", "k", "zbiory", "CV > próg (LP+GNP)",
-                     "D_O < D_KK", "D_O = D_KK", "D_O > D_KK", "śr. D/Σ KK",
-                     "śr. D/Σ orkiestrator", "mediana q na zbiorach z CV > próg",
-                     "mediana czasu KK [ms]", "mediana czasu orkiestratora [ms]"], rows)
+    lines += _table(["Threshold", "Distribution", "n", "k", "Datasets", "Hybrid selected",
+                     "D_O < D_KK", "D_O = D_KK", "D_O > D_KK", "Mean D/Σ for KK",
+                     "Mean D/Σ for orchestrator", "Median q on hybrid inputs",
+                     "KK median [ms]", "Orchestrator median [ms]"], rows)
     return lines
 
 
 def section_bins(records):
     """Hybrid branch vs KK in bins of the measured CV (independent of the threshold)."""
-    lines = ["## 3. LP+GNP a KK w przedziałach zmierzonego CV", "",
-             "Wynik niezależny od progu: na każdym zbiorze porównujemy obie gałęzie.", ""]
+    lines = ["## LP+GNP versus KK by measured CV", "",
+             "Both methods are compared on every dataset.", ""]
     rows = []
     for (dist, n), group in sorted(_groups(records, ("distribution", "n")).items()):
         for lo, hi in zip(CV_BINS, CV_BINS[1:]):
@@ -334,15 +334,15 @@ def section_bins(records):
                          _fmt(_median(ratios), ".1f"), _fmt(min(ratios), ".2f"),
                          _fmt(max(ratios), ".0f"),
                          _fmt(statistics.mean(r["num_large"] for r in part), ".1f")])
-    lines += _table(["Rozkład", "n", "CV", "zbiory", "D_LP < D_KK", "D_LP = D_KK",
-                     "D_LP > D_KK", "mediana D_KK", "mediana D_LP",
-                     "mediana q", "min", "max", "śr. liczba dużych liczb"], rows)
+    lines += _table(["Distribution", "n", "CV", "Datasets", "D_LP < D_KK", "D_LP = D_KK",
+                     "D_LP > D_KK", "Median D_KK", "Median D_LP",
+                     "Median q", "Min q", "Max q", "Mean large-value count"], rows)
     return lines
 
 
 def section_k(records):
     """Is the picture different for k = 3 and k = 5?"""
-    lines = ["## 4. LP+GNP a KK w zależności od k", ""]
+    lines = ["## LP+GNP versus KK by group count", ""]
     rows = []
     for (dist, k), group in sorted(_groups(records, ("distribution", "k")).items()):
         better, ties, worse = _wins(group, "hyb_d", "kk_d")
@@ -350,27 +350,27 @@ def section_k(records):
                      _fmt(_median([ratio(r) for r in group]), ".1f"),
                      _fmt(statistics.mean(r["kk_rel"] for r in group), ".2e"),
                      _fmt(statistics.mean(r["hyb_rel"] for r in group), ".2e")])
-    lines += _table(["Rozkład", "k", "zbiory", "D_LP < D_KK", "D_LP = D_KK", "D_LP > D_KK",
-                     "mediana q", "śr. D/Σ KK", "śr. D/Σ LP+GNP"], rows)
+    lines += _table(["Distribution", "k", "Datasets", "D_LP < D_KK", "D_LP = D_KK", "D_LP > D_KK",
+                     "Median q", "Mean D/Σ for KK", "Mean D/Σ for LP+GNP"], rows)
     return lines
 
 
 def section_time(records):
     # medians and p95 only: robust to single outliers (e.g. the computer going to sleep)
-    lines = ["## 5. Czas działania [ms]", ""]
+    lines = ["## Runtime in milliseconds", ""]
     rows = []
     for (n, k), group in sorted(_groups(records, ("n", "k")).items()):
         kk = [1000 * r["kk_time"] for r in group]
         hyb = [1000 * r["hyb_time"] for r in group]
         rows.append([n, k, len(group), _fmt(_median(kk)), _fmt(_quantile(kk, 0.95)),
                      _fmt(_median(hyb)), _fmt(_quantile(hyb, 0.95))])
-    lines += _table(["n", "k", "zbiory", "KK mediana", "KK p95",
-                     "LP+GNP mediana", "LP+GNP p95"], rows)
+    lines += _table(["n", "k", "Datasets", "KK median", "KK p95",
+                     "LP+GNP median", "LP+GNP p95"], rows)
     return lines
 
 
 def section_lp(records):
-    lines = ["## 6. Status LP w ścieżce LP+GNP", ""]
+    lines = ["## LP status on the hybrid route", ""]
     rows = []
     for (n, k), group in sorted(_groups(records, ("n", "k")).items()):
         statuses = {}
@@ -379,23 +379,23 @@ def section_lp(records):
             statuses[key] = statuses.get(key, 0) + 1
         for key, count in sorted(statuses.items()):
             rows.append([n, k, key, count])
-    lines += _table(["n", "k", "strategia / status LP", "zbiory"], rows)
+    lines += _table(["n", "k", "Strategy / LP status", "Datasets"], rows)
     reasons = sorted({r["fallback_reason"] for r in records if r["fallback_reason"]})
     if reasons:
-        lines += ["", "Przyczyny przejścia do KK (fallback):", ""]
+        lines += ["", "Reasons for fallback to KK", ""]
         lines += [f"- {reason}" for reason in reasons]
     return lines
 
 
 def section_best_cases(records, top=10):
     """Datasets where the hybrid branch beats KK by the largest factor."""
-    lines = ["## 7. Zbiory, na których D_LP < D_KK", ""]
+    lines = ["## Datasets with a smaller hybrid range", ""]
     wins = sorted((r for r in records if r["hyb_d"] < r["kk_d"]), key=ratio)
-    lines.append(f"Liczba takich zbiorów: {len(wins)} z {len(records)}.")
+    lines.append(f"{len(wins)} of {len(records)} datasets.")
     if wins:
         lines.append("")
-        lines += _table(["Rozkład", "n", "k", "zmierzone CV", "D_KK", "D_LP",
-                         "q", "liczba dużych liczb"],
+        lines += _table(["Distribution", "n", "k", "Measured CV", "D_KK", "D_LP",
+                         "q", "Large-value count"],
                         [[r["distribution"], r["n"], r["k"], _fmt(r["measured_cv"]), r["kk_d"],
                           r["hyb_d"], _fmt(ratio(r), ".3f"), r["num_large"]]
                          for r in wins[:top]])
@@ -404,27 +404,26 @@ def section_best_cases(records, top=10):
 
 def section_summary(records, thresholds):
     better, ties, worse = _wins(records, "hyb_d", "kk_d")
-    lines = ["## 8. Podsumowanie", "",
-             f"- LP+GNP a KK na wszystkich {len(records)} zbiorach: D_LP < D_KK {better}, "
-             f"D_LP = D_KK {ties}, D_LP > D_KK {worse}",
-             f"- mediana q: {_fmt(_median([ratio(r) for r in records]), '.1f')}"]
+    lines = ["## Summary", "",
+             f"- Of {len(records)} datasets, LP+GNP produced {better} smaller ranges, "
+             f"{ties} ties and {worse} larger ranges than KK.",
+             f"- Median q was {_fmt(_median([ratio(r) for r in records]), '.1f')}."]
     for t in thresholds:
         orch = [orchestrator_result(r, t) for r in records]
         switched = sum(o[3] == "hybrid" for o in orch)
         o_better = sum(o[0] < r["kk_d"] for r, o in zip(records, orch))
         o_worse = sum(o[0] > r["kk_d"] for r, o in zip(records, orch))
-        lines.append(f"- próg {t}: LP+GNP na {switched} zbiorach "
-                     f"({switched / len(records):.0%}); D_O < D_KK na {o_better}, "
-                     f"D_O > D_KK na {o_worse}; śr. D/Σ: KK "
-                     f"{statistics.mean(r['kk_rel'] for r in records):.2e}, orkiestrator "
-                     f"{statistics.mean(o[1] for o in orch):.2e}")
+        lines.append(f"- Threshold {t} selected LP+GNP on {switched} datasets "
+                     f"({switched / len(records):.0%}), with {o_better} smaller and {o_worse} larger "
+                     f"ranges. Mean D/Σ was {statistics.mean(r['kk_rel'] for r in records):.2e} "
+                     f"for KK and {statistics.mean(o[1] for o in orch):.2e} for the orchestrator.")
     return lines
 
 
 def print_report(results):
     """Print all tables for the report; return them as Markdown text."""
     records, thresholds = results["records"], results["thresholds"]
-    lines = ["# KK a orkiestrator: wyniki", ""]
+    lines = ["# Karmarkar–Karp versus the orchestrator", ""]
     for section in (section_settings(results), section_generator(records, thresholds),
                     section_orchestrator(records, thresholds), section_bins(records),
                     section_k(records), section_time(records), section_lp(records),

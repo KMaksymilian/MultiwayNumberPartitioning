@@ -5,7 +5,7 @@ def algorithm_gnp(to_insert: list[int], sums: list[int]) -> list[list[int]]:
     """Distribute numbers among partitions using a greedy min-heap approach."""
     if not sums:
         if to_insert:
-            raise ValueError("Liczba partycji musi być większa od zera.")
+            raise ValueError("The number of groups must be greater than zero.")
         return []
 
     buckets = [[] for _ in sums]

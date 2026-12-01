@@ -2,16 +2,11 @@ import time
 import random
 import statistics
 from collections import Counter
-from itertools import combinations
 from pathlib import Path
+from dataset_io import open_datasets
 from dataset_generator import dataset_cv, generate_with_target_cv
 from distributions import DISTRIBUTIONS
-
-
-def validate_partitions(original_dataset, partitions, k):
-    """Check whether all original numbers are preserved."""
-    flattened_partitions = [item for sublist in partitions for item in sublist]
-    return len(partitions) == k and sorted(original_dataset) == sorted(flattened_partitions)
+from partition_validation import validate_partitions
 
 
 def process_single_dataset(dataset, algorithm_func, k, index, *, metadata=None):
@@ -33,8 +28,10 @@ def process_single_dataset(dataset, algorithm_func, k, index, *, metadata=None):
     ideal_sum = total_sum / k
 
     max_diff = max(sums) - min(sums)
-    pairwise_diffs = [abs(a - b) for a, b in combinations(sums, 2)]
-    avg_diff = statistics.mean(pairwise_diffs) if pairwise_diffs else 0
+    # In sorted order, load i adds its value in i pairs and subtracts it in k-i-1.
+    pairwise_total = sum((2 * i - k + 1) * load for i, load in enumerate(sorted(sums)))
+    pair_count = k * (k - 1) // 2
+    avg_diff = pairwise_total / pair_count if pair_count else 0
     std_of_sums = statistics.stdev(sums) if len(sums) > 1 else 0.0
 
     if total_sum == 0:
@@ -66,35 +63,24 @@ def run_tests(filepath, algorithm_func, k=2, *, repeats=1, records=None):
     try:
         if repeats < 1:
             raise ValueError("repeats must be greater than zero.")
-        with open(filepath, 'r', encoding='utf-8') as f:
-            lines = [line.strip() for line in f if line.strip()]
-
-        if not lines:
-            raise ValueError("File is empty.")
-
-        expected = int(lines[0])
-        if expected < 1 or len(lines) - 1 != expected:
-            raise ValueError("Dataset count does not match the file header.")
-
         results = []
         details = []
-        for i in range(1, int(lines[0]) + 1):
-            dataset = list(map(int, lines[i].split()))
-            for repeat in range(1, repeats + 1):
-                metadata = {} if records is not None else None
-                metrics = process_single_dataset(dataset, algorithm_func, k, i, metadata=metadata)
-                results.append(metrics)
-                if metadata is not None:
-                    details.append(metadata)
-                    records.append(dict(dataset_index=i, size=len(dataset), k=k,
-                                        repeat=repeat, time_seconds=metrics[0],
-                                        standardized_max_difference=metrics[1],
-                                        standardized_avg_difference=metrics[2],
-                                        cv=metrics[3], **metadata))
-
-        if not results:
-            print("No datasets were processed. Exiting.")
-            return
+        rows = []
+        with open_datasets(filepath) as (expected, datasets):
+            for i, dataset in enumerate(datasets, start=1):
+                for repeat in range(1, repeats + 1):
+                    metadata = {} if records is not None else None
+                    metrics = process_single_dataset(dataset, algorithm_func, k, i, metadata=metadata)
+                    results.append(metrics)
+                    if metadata is not None:
+                        details.append(metadata)
+                        rows.append(dict(dataset_index=i, size=len(dataset), k=k,
+                                         repeat=repeat, time_seconds=metrics[0],
+                                         standardized_max_difference=metrics[1],
+                                         standardized_avg_difference=metrics[2],
+                                         cv=metrics[3], **metadata))
+        if records is not None:
+            records.extend(rows)
 
         # Calculate average metrics.
         avg_time = statistics.mean([res[0] for res in results])

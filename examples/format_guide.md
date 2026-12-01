@@ -1,23 +1,17 @@
-# Input Data Format
+# Input file format
 
-This document describes the required structure for the input files used in this multiway number partitioning solver.
+Use a plain UTF-8 text file. Both the benchmark CLI and the Python lab CLI accept files with or without a UTF-8 byte-order mark. The bundled Windows lab executable accepts both forms as well.
 
-## Structure
+1. The first nonblank line contains a positive integer giving the number of instances.
+2. Each following nonblank line contains one instance as a whitespace-separated list of non-negative decimal integers. The number of instance lines must match the header.
 
-The input file must be a plain text file formatted according to the following rules:
+Each occurrence is a separate item, so duplicate values and zeros are allowed. Specify the number of groups with the command-line option `-k`.
 
-1. First Line: A single integer representing the total number of datasets contained in the file.
-2. Subsequent Lines: Each subsequent line represents exactly one dataset.
-    - The integers within a single dataset must be separated by a space.
-    - Each individual dataset must be separated by a newline (i.e., every dataset gets its own line).
-
-## Example Input
-
-Here is an example of a valid input file containing 3 distinct datasets:
-
-```
+```text
 3
 4 5 6 7 8 4 3 2 8 9 12 11
 10 20 30 40 50
-1 1 1 1 1 1 1 1 1 1
+0 1 1 1 1 1 1 1 1 1
 ```
+
+See the [command-line reference](../docs/cli.md) and [lab output format](../lab/README.md#input-and-output).

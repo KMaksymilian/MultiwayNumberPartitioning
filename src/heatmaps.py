@@ -90,9 +90,9 @@ def run_experiment(seed=0, n=100, k=3, quick=False, settings=None, plots=False):
             t0 = time.perf_counter()
             cell = run_cell(runner, distribution, mean, std, n, k, settings["repeats"], seed)
             records += cell or []
-            note = "CV nieosiągalne" if cell is None else f"{time.perf_counter() - t0:.0f} s"
-            print(f"[{i}/{len(cells)}] {distribution}: średnia={mean}, odchylenie={std}: {note} "
-                  f"(łącznie {time.perf_counter() - start:.0f} s)", flush=True)
+            note = "unreachable CV" if cell is None else f"{time.perf_counter() - t0:.0f} s"
+            print(f"[{i}/{len(cells)}] {distribution}, mean={mean}, std={std}: {note} "
+                  f"({time.perf_counter() - start:.0f} s total)", flush=True)
     finally:
         runner.close()
 
@@ -112,7 +112,7 @@ def run_experiment(seed=0, n=100, k=3, quick=False, settings=None, plots=False):
     (out_dir / "report.md").write_text(print_report(results), encoding="utf-8")
     if plots:
         save_figures(results, out_dir)
-    print(f"\nWyniki zapisane w: {out_dir}")
+    print(f"\nResults saved to {out_dir}")
     return results
 
 
@@ -160,7 +160,7 @@ def cell_values(results, distribution, tau):
 
 
 def _fmt(value, spec):
-    return format(value, spec).replace(".", ",")
+    return format(value, spec)
 
 
 def _table(header, rows):
@@ -172,25 +172,25 @@ def _grid_table(results, values, spec):
     s = results["settings"]
     rows = [[std] + [_fmt(values[(m, std)], spec) if (m, std) in values else "–"
                      for m in s["means"]] for std in s["stds"]]
-    return _table(["odchylenie \\ średnia", *map(str, s["means"])], rows)
+    return _table(["Std. dev. / mean", *map(str, s["means"])], rows)
 
 
 def print_report(results):
     s, env = results["settings"], results["environment"]
     records = results["records"]
-    lines = ["# Orkiestrator a KK na siatce średniej i odchylenia standardowego", "",
-             "## 0. Ustawienia", "",
-             f"- seed: {results['seed']}, data: {results['date']}, "
-             f"czas badania: {results['duration_s'] / 60:.1f} min",
-             f"- n = {results['n']}, k = {results['k']}, zbiorów na komórkę: {s['repeats']}, "
-             f"limit czasu LP: {results['time_limit']} s",
-             f"- średnie: {s['means']}, odchylenia: {s['stds']}",
-             f"- progi τ: {results['taus']} (τ = 0: LP+GNP na każdym zbiorze)",
-             f"- q = (D_O + 1) / (D_KK + 1); w komórce mediana q z co najmniej {MIN_RUNS} zbiorów",
-             f"- środowisko: Python {env['python']}, PuLP {env['pulp']}, "
+    lines = ["# Orchestrator versus KK on a mean and standard deviation grid", "",
+             "## Settings", "",
+             f"- Seed {results['seed']}, date {results['date']}, "
+             f"total runtime {results['duration_s'] / 60:.1f} min",
+             f"- n = {results['n']}, k = {results['k']}, {s['repeats']} datasets per cell, "
+             f"LP time limit {results['time_limit']} s",
+             f"- Means {s['means']}, standard deviations {s['stds']}",
+             f"- Thresholds {results['taus']} (τ = 0 selects LP+GNP for positive CV)",
+             f"- q = (D_O + 1) / (D_KK + 1). Each cell uses the median from at least {MIN_RUNS} datasets.",
+             f"- Environment Python {env['python']}, PuLP {env['pulp']}, "
              f"highspy {env['highspy']}, {env['platform']}, {env['processor']}", ""]
 
-    lines += ["## 1. Podsumowanie", ""]
+    lines += ["## Summary", ""]
     rows = []
     for distribution in s["distributions"]:
         runs = [r for r in records if r["distribution"] == distribution and usable(r)]
@@ -202,8 +202,8 @@ def print_report(results):
                         if switched else "–")
             rows.append([distribution, _fmt(tau, "g"), len(runs), len(switched), better,
                          len(switched) - better - worse, worse, median_q])
-    lines += _table(["rozkład", "τ", "zbiory", "CV > τ", "D_O < D_KK", "D_O = D_KK",
-                     "D_O > D_KK", "mediana q (CV > τ)"], rows) + [""]
+    lines += _table(["Distribution", "τ", "Datasets", "CV > τ", "D_O < D_KK", "D_O = D_KK",
+                     "D_O > D_KK", "Median q (CV > τ)"], rows) + [""]
 
     for distribution in s["distributions"]:
         runs = [r for r in records if r["distribution"] == distribution and usable(r)]
@@ -212,14 +212,14 @@ def print_report(results):
         cv_cells = {}
         for r in runs:
             cv_cells.setdefault((r["mean"], r["std"]), []).append(r["cv"])
-        lines += [f"## Rozkład {distribution}: średnie zmierzone CV w komórkach", "",
+        lines += [f"## {distribution.capitalize()} mean measured CV by cell", "",
                   *_grid_table(results, {c: statistics.mean(v) for c, v in cv_cells.items()},
                                ".2f"), ""]
         for tau in results["taus"]:
-            lines += [f"## Rozkład {distribution}, τ = {_fmt(tau, 'g')}: mediana q", "",
+            lines += [f"## {distribution.capitalize()} median q at τ = {_fmt(tau, 'g')}", "",
                       *_grid_table(results, cell_values(results, distribution, tau), ".1f"), ""]
 
-    lines += ["## Czas, błędy i przejścia awaryjne", ""]
+    lines += ["## Runtime, errors and fallbacks", ""]
     rows = []
     for distribution in s["distributions"]:
         runs = [r for r in records if r["distribution"] == distribution]
@@ -236,9 +236,8 @@ def print_report(results):
                          sum(1 for x in ok if x.get("lp_optimal") is True)
                          if name == "LP+GNP" else "–",
                          len(errors), errors[0] if errors else ""])
-    lines += _table(["rozkład", "gałąź", "zbiory", "czas, mediana [ms]", "czas, p95 [ms]",
-                     "LP → KK (fallback)", "LP z dowodem optymalności", "błędy",
-                     "pierwszy błąd"], rows)
+    lines += _table(["Distribution", "Route", "Datasets", "Median [ms]", "p95 [ms]",
+                     "LP fallback to KK", "LP optimality proved", "Errors", "First error"], rows)
 
     text = "\n".join(lines) + "\n"
     print(text)
