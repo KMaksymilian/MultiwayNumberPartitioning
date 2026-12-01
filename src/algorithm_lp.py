@@ -4,6 +4,7 @@ import pulp
 from pulp.constants import LpSolveStatus
 from algorithm_gnp import algorithm_gnp
 from algorithm_kk import algorithm_kk
+from partition_validation import validate_partitions
 
 
 def algorithm_lp(A: list[int], k: int, *, time_limit=1.0, metadata=None, pruning=False):
@@ -126,7 +127,7 @@ def algorithm_lp(A: list[int], k: int, *, time_limit=1.0, metadata=None, pruning
             raise RuntimeError("Solver returned an invalid assignment.")
         partitions[assigned[0]].append(A[i])
 
-    if sorted(x for p in partitions for x in p) != sorted(A):
+    if not validate_partitions(A, partitions, k):
         raise RuntimeError("Solver returned an incomplete partition.")
 
     if metadata is not None:

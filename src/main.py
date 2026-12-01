@@ -9,6 +9,7 @@ from pathlib import Path
 from algorithm_kk import algorithm_kk
 from algorithm_lp import algorithm_lp
 from algorithm_gnp import algorithm_gnp
+from dataset_io import open_datasets
 from orchestrator import orchestrator_partitioning
 from dataset_generator import export_datasets
 from testing import run_tests
@@ -133,14 +134,8 @@ def compare_algorithms(filepath, k, **options):
 
 def is_large_dataset(filepath, limit=100):
     """Check whether any dataset exceeds the LP size limit."""
-    with open(filepath, "r", encoding="utf-8") as file:
-        next(file, None)
-
-        for line in file:
-            if len(line.split()) > limit:
-                return True
-
-    return False
+    with open_datasets(filepath) as (_, datasets):
+        return any(len(dataset) > limit for dataset in datasets)
 
 
 def main():
@@ -229,16 +224,18 @@ def main():
     records = []
     options = dict(repeats=args.repeats, cv_threshold=args.cv_threshold,
                    time_limit=args.time_limit, records=records)
-    if args.algorithm == "all":
-        compare_algorithms(filepath, args.k, **options)
-    else:
-        if args.algorithm == "lp" and is_large_dataset(filepath):
-            parser.error(
-                "Dataset is too large for LP benchmarking. "
-                "Use a dataset with at most 100 numbers per instance."
-            )
-
-        test_algorithm(args.algorithm, filepath, args.k, **options)
+    try:
+        if args.algorithm == "all":
+            compare_algorithms(filepath, args.k, **options)
+        else:
+            if args.algorithm == "lp" and is_large_dataset(filepath):
+                parser.error(
+                    "Dataset is too large for LP benchmarking. "
+                    "Use a dataset with at most 100 numbers per instance."
+                )
+            test_algorithm(args.algorithm, filepath, args.k, **options)
+    except (OSError, ValueError, RuntimeError) as error:
+        parser.exit(1, f"Error: {error}\n")
 
     if args.csv:
         provenance = dict(dataset_file=str(filepath),

@@ -326,11 +326,11 @@ SCALING_STYLES = {
                      "hollow": True},
 }
 SCALING_METRICS = {
-    "time": {"ylabel": "Czas działania [s] (skala log.)"},
-    "quality": {"ylabel": r"Względna rozpiętość $\log_{10}((D+1)/\Sigma)$"},
+    "time": {"ylabel": "Runtime (seconds, log scale)"},
+    "quality": {"ylabel": r"Relative range $\log_{10}((D+1)/\Sigma)$"},
 }
-SCALING_X = {"size": ("n", "Liczba elementów n (skala log.)"),
-             "digits": ("digits", "Liczba cyfr c (skala log.)")}
+SCALING_X = {"size": ("n", "Input count n (log scale)"),
+             "digits": ("digits", "Digit count c (log scale)")}
 SCALING_MIN_RUNS = 3  # a point is drawn only when at least this many repetitions are usable
 
 
@@ -348,6 +348,8 @@ def plot_scaling(results, experiment, metric, scenario, k, save_path=None, show=
     algorithm stops working. For quality, the grey dotted line is log10(1 / sum),
     the value reached at D = 0.
     """
+    from scaling import ALGORITHM_LABELS, SCENARIOS
+
     x_key, x_label = SCALING_X[experiment]
     selected = [r for r in results["records"]
                 if (r["scenario"], r["experiment"], r["k"]) == (scenario, experiment, k)]
@@ -370,7 +372,8 @@ def plot_scaling(results, experiment, metric, scenario, k, save_path=None, show=
         ax.plot(xs, [q[1] for q in quartiles], color=style["color"], marker=style["marker"],
                 linestyle=style["linestyle"], linewidth=1.6 if hollow else 2,
                 markersize=8 if hollow else 6, markerfacecolor="none" if hollow else style["color"],
-                markeredgewidth=1.5, zorder=3 if hollow else 2, label=name)
+                markeredgewidth=1.5, zorder=3 if hollow else 2,
+                label=ALGORITHM_LABELS.get(name, name))
 
     if metric == "quality":
         floor = {}
@@ -385,8 +388,8 @@ def plot_scaling(results, experiment, metric, scenario, k, save_path=None, show=
     ax.set_xscale("log")
     if metric == "time":
         ax.set_yscale("log")
-    label = results["scenarios"][scenario]
-    ax.set_title(f"{label[0].upper()}{label[1:]}, k = {k}", fontsize=11)
+    label = SCENARIOS.get(scenario, results["scenarios"][scenario])
+    ax.set_title(f"{label}, k = {k}", fontsize=11)
     ax.set_xlabel(x_label, fontsize=11)
     ax.set_ylabel(SCALING_METRICS[metric]["ylabel"], fontsize=11)
     ax.tick_params(labelsize=10)
@@ -406,8 +409,8 @@ def plot_scaling(results, experiment, metric, scenario, k, save_path=None, show=
 # Orchestrator vs KK on a grid of mean and standard deviation (heatmaps.py)
 # ---------------------------------------------------------------------------
 
-HEATMAP_LABELS = {"lognormal": "Rozkład log-normalny", "gamma": "Rozkład gamma",
-                  "uniform": "Rozkład jednostajny"}
+HEATMAP_LABELS = {"lognormal": "Lognormal distribution", "gamma": "Gamma distribution",
+                  "uniform": "Uniform distribution"}
 
 
 def plot_orchestrator_heatmap(results, distribution, tau, values, limit, save_path=None,
@@ -436,7 +439,7 @@ def plot_orchestrator_heatmap(results, distribution, tau, values, limit, save_pa
                 continue
             q = values[(m, s)]
             dark = abs(grid[i][j]) > 0.6 * limit
-            text = f"{q:.0f}" if q >= 100 else f"{q:.1f}".replace(".", ",")
+            text = f"{q:.0f}" if q >= 100 else f"{q:.1f}"
             ax.text(m, s, text, ha="center", va="center", fontsize=8, zorder=4,
                     color="white" if dark else "#0b0b0b")
 
@@ -444,20 +447,20 @@ def plot_orchestrator_heatmap(results, distribution, tau, values, limit, save_pa
     if tau > 0:
         ax.plot([0, x_edges[-1]], [0, tau * x_edges[-1]], linestyle="--", color="#0b0b0b",
                 linewidth=1.5, alpha=0.7, zorder=3,
-                label=f"σ = {tau:g}·μ (zadane CV = τ)".replace(".", ","))
+                label=f"σ = {tau:g}·μ (target CV = τ)")
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), frameon=False, fontsize=10)
     ax.set_xlim(x_edges[0], x_edges[-1])
     ax.set_ylim(y_edges[0], y_edges[-1])
     ax.set_xticks(means)
     ax.set_yticks(stds)
     ax.tick_params(labelsize=9)
-    ax.set_xlabel("Średnia μ", fontsize=11)
-    ax.set_ylabel("Odchylenie standardowe σ", fontsize=11)
-    threshold = "LP+GNP na każdym zbiorze" if tau == 0 else f"τ = {tau:g}".replace(".", ",")
+    ax.set_xlabel("Mean μ", fontsize=11)
+    ax.set_ylabel("Standard deviation σ", fontsize=11)
+    threshold = "LP+GNP for positive CV" if tau == 0 else f"τ = {tau:g}"
     ax.set_title(f"{HEATMAP_LABELS.get(distribution, distribution)}, {threshold}, "
                  f"n = {results['n']}, k = {results['k']}", fontsize=11)
     colorbar = fig.colorbar(mesh, ax=ax)
-    colorbar.set_label(r"$\log_{10}$ mediany $(D_\mathrm{O}+1)/(D_\mathrm{KK}+1)$", fontsize=10)
+    colorbar.set_label(r"$\log_{10}$ of median $(D_\mathrm{O}+1)/(D_\mathrm{KK}+1)$", fontsize=10)
 
     fig.tight_layout()
     if save_path:

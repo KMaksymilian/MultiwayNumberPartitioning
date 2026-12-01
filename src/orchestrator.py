@@ -5,21 +5,9 @@ import statistics
 from algorithm_kk import algorithm_kk
 from algorithm_gnp import algorithm_gnp
 from algorithm_lp import algorithm_lp
+from partition_validation import validate_partitions
 
 logger = logging.getLogger(__name__)
-
-def _is_valid_partition(
-    dataset: list[int],
-    partitions: list[list[int]],
-    k: int,
-) -> bool:
-    """Check whether all numbers are assigned correctly."""
-    return (
-        len(partitions) == k
-        and sorted(num for part in partitions for num in part)
-        == sorted(dataset)
-    )
-
 
 def orchestrator_partitioning(
     dataset: list[int],
@@ -75,7 +63,7 @@ def orchestrator_partitioning(
     try:
         partitions = algorithm_lp(basket2_large, k, time_limit=time_limit,
                                   metadata=metadata, pruning=True)
-        if not _is_valid_partition(basket2_large, partitions, k):
+        if not validate_partitions(basket2_large, partitions, k):
             raise RuntimeError("Invalid LP result.")
         if metadata["lp_status"] == "HeuristicOptimal":
             metadata["strategy"] = "heuristic+gnp"
@@ -96,7 +84,7 @@ def orchestrator_partitioning(
     for i in range(k):
         partitions[i].extend(leftovers[i])
 
-    if not _is_valid_partition(dataset, partitions, k):
+    if not validate_partitions(dataset, partitions, k):
         raise RuntimeError("Invalid final partition.")
 
     return partitions

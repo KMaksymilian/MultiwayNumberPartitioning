@@ -42,6 +42,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from partition_validation import validate_partitions
 
 OUT_DIR = Path(__file__).resolve().parent / "results" / "scaling"
 TIME_LIMIT = 1.0      # LP time limit [s]
@@ -59,9 +60,10 @@ ALGORITHMS = {
     "LP+GNP": 10_000,
     "Orkiestrator": None,
 }
+ALGORITHM_LABELS = {"LP z pruningiem": "Pruned LP", "Orkiestrator": "Orchestrator"}
 SCENARIOS = {
-    "uniform": "rozkład jednostajny (liczby o dokładnie c cyfrach)",
-    "lognormal": f"rozkład lognormalny, CV = {LOGNORMAL_CV:g} (średnia 5·10^(c−1))",
+    "uniform": "Uniform distribution with exactly c digits",
+    "lognormal": f"Lognormal distribution, CV = {LOGNORMAL_CV:g}, mean 5·10^(c−1)",
 }
 
 FULL = {
@@ -160,7 +162,7 @@ def run_one(name, dataset, k):
         return {"algorithm": name, "time": time.perf_counter() - start,
                 "status": f"error: {type(error).__name__}: {error}"[:200]}
 
-    if len(partitions) != k or sorted(x for p in partitions for x in p) != sorted(dataset):
+    if not validate_partitions(dataset, partitions, k):
         return {"algorithm": name, "time": elapsed, "status": "error: invalid partition"}
 
     sums = [sum(p) for p in partitions]
@@ -193,7 +195,7 @@ class Runner:
         except multiprocessing.TimeoutError:
             self.close()
             return {"algorithm": name, "time": HARD_TIMEOUT,
-                    "status": f"error: Timeout: brak wyniku po {HARD_TIMEOUT:.0f} s"}
+                    "status": f"error: Timeout: no result after {HARD_TIMEOUT:.0f} s"}
 
     def close(self):
         if self.pool is not None:
@@ -256,8 +258,8 @@ def run_experiments(seed=0, quick=False, settings=None, out_dir=None, plots=Fals
             max_n = ALGORITHMS if experiment == "size" else {}
             records += run_config(runner, scenario, experiment, n, k, d,
                                   settings[experiment]["repeats"], seed, max_n)
-            print(f"[{i}/{len(configs)}] {scenario}, {experiment}: n={n}, k={k}, cyfry={d}: "
-                  f"{time.perf_counter() - t0:.0f} s (łącznie {time.perf_counter() - start:.0f} s)",
+            print(f"[{i}/{len(configs)}] {scenario}, {experiment}, n={n}, k={k}, digits={d}: "
+                  f"{time.perf_counter() - t0:.0f} s ({time.perf_counter() - start:.0f} s total)",
                   flush=True)
     finally:
         runner.close()
@@ -281,7 +283,7 @@ def run_experiments(seed=0, quick=False, settings=None, out_dir=None, plots=Fals
     (out_dir / "report.md").write_text(print_report(results), encoding="utf-8")
     if plots:
         save_figures(results, out_dir)
-    print(f"\nWyniki zapisane w: {out_dir}")
+    print(f"\nResults saved to {out_dir}")
     return results
 
 
@@ -358,57 +360,56 @@ def _median_table(records, scenario, experiment, k, x_key, value_key, algorithms
 
 def print_report(results):
     records, algorithms = results["records"], results["algorithms"]
+    labels = [ALGORITHM_LABELS.get(name, name) for name in algorithms]
     s, env = results["settings"], results["environment"]
-    lines = ["# Czas i jakość w zależności od rozmiaru wejścia", "",
-             "## 0. Ustawienia", "",
-             f"- seed: {results['seed']}, data: {results['date']}, "
-             f"czas badania: {results['duration_s'] / 60:.1f} min",
-             f"- LP+GNP: orkiestrator z progiem 0 (zawsze gałąź LP); Orkiestrator: próg "
-             f"τ = {results['tau']}; limit czasu LP: {results['time_limit']} s; uruchomienie "
-             f"bez wyniku po {results['hard_timeout']:.0f} s jest przerywane",
-             *[f"- scenariusz {name}: {label}" for name, label in results["scenarios"].items()],
-             f"- badanie 1 (n): n = {s['size']['ns']}, cyfry = {s['size']['digits']}, "
-             f"k = {s['size']['ks']}, powtórzeń = {s['size']['repeats']}",
-             f"- badanie 2 (cyfry): c = {s['digits']['ds']}, n = {s['digits']['n']}, "
-             f"k = {s['digits']['ks']}, powtórzeń = {s['digits']['repeats']}",
-             f"- mediany z co najmniej {MIN_RUNS} udanych powtórzeń; uruchomienia, w których "
-             "LP zawiodło i orkiestrator przeszedł na KK, są pominięte (patrz ostatnia sekcja)",
-             f"- środowisko: Python {env['python']}, PuLP {env['pulp']}, "
+    lines = ["# Runtime and quality by input size", "",
+             "## Settings", "",
+             f"- Seed {results['seed']}, date {results['date']}, "
+             f"total runtime {results['duration_s'] / 60:.1f} min",
+             f"- LP+GNP uses threshold 0. The adaptive orchestrator uses τ = {results['tau']}.",
+             f"- The LP time limit is {results['time_limit']} s and the per-run timeout is "
+             f"{results['hard_timeout']:.0f} s.",
+             f"- Input-count sweep at n = {s['size']['ns']}, digits = {s['size']['digits']}, "
+             f"k = {s['size']['ks']}, repetitions = {s['size']['repeats']}",
+             f"- Digit-count sweep at c = {s['digits']['ds']}, n = {s['digits']['n']}, "
+             f"k = {s['digits']['ks']}, repetitions = {s['digits']['repeats']}",
+             f"- Medians require {MIN_RUNS} successful repetitions and exclude LP fallbacks to KK.",
+             f"- Environment Python {env['python']}, PuLP {env['pulp']}, "
              f"highspy {env['highspy']}, {env['platform']}, {env['processor']}", ""]
 
     ms = lambda t: 1000 * t  # noqa: E731
     for scenario, label in results["scenarios"].items():
-        lines += [f"# Scenariusz: {label}", ""]
+        lines += [f"## {SCENARIOS.get(scenario, label)}", ""]
         for k in s["size"]["ks"]:
             rows, curves = _median_table(records, scenario, "size", k, "n", "time", algorithms,
                                          ms, ".3f")
-            lines += [f"## Czas [ms] a liczba elementów n (k = {k}, mediana)", "",
-                      *_table(["n", *algorithms], rows), ""]
-            exps = [f"{a}: {e:.2f}" for a in algorithms
+            lines += [f"### Median runtime by input count in ms (k = {k})", "",
+                      *_table(["n", *labels], rows), ""]
+            exps = [f"{label} = {e:.2f}" for a, label in zip(algorithms, labels)
                     if (e := fitted_exponent(curves[a], 1000)) is not None]
             if exps:
-                lines += ["Wykładnik α w czas ∝ n^α (dopasowanie dla n ≥ 1000): "
+                lines += ["Runtime exponent α in n^α, fitted for n ≥ 1000. "
                           + ", ".join(exps), ""]
             rows, _ = _median_table(records, scenario, "size", k, "n", "log10_rel", algorithms,
                                     lambda v: v, ".1f")
-            lines += [f"## Jakość a n: mediana log10((D + 1) / Σ) (k = {k})", "",
-                      *_table(["n", *algorithms], rows), ""]
+            lines += [f"### Median log10((D + 1) / Σ) by input count (k = {k})", "",
+                      *_table(["n", *labels], rows), ""]
         for k in s["digits"]["ks"]:
             rows, curves = _median_table(records, scenario, "digits", k, "digits", "time",
                                          algorithms, ms, ".3f")
-            lines += [f"## Czas [ms] a liczba cyfr c (n = {s['digits']['n']}, k = {k}, mediana)",
-                      "", *_table(["c", *algorithms], rows), ""]
-            exps = [f"{a}: {e:.2f}" for a in algorithms
+            lines += [f"### Median runtime by digit count in ms (n = {s['digits']['n']}, k = {k})",
+                      "", *_table(["c", *labels], rows), ""]
+            exps = [f"{label} = {e:.2f}" for a, label in zip(algorithms, labels)
                     if (e := fitted_exponent(curves[a], 1024)) is not None]
             if exps:
-                lines += ["Wykładnik β w czas ∝ c^β (dopasowanie dla c ≥ 1024): "
+                lines += ["Runtime exponent β in c^β, fitted for c ≥ 1024. "
                           + ", ".join(exps), ""]
             rows, _ = _median_table(records, scenario, "digits", k, "digits", "log10_rel",
                                     algorithms, lambda v: v, ".1f")
-            lines += [f"## Jakość a c: mediana log10((D + 1) / Σ) (n = {s['digits']['n']}, "
-                      f"k = {k})", "", *_table(["c", *algorithms], rows), ""]
+            lines += [f"### Median log10((D + 1) / Σ) by digit count (n = {s['digits']['n']}, "
+                      f"k = {k})", "", *_table(["c", *labels], rows), ""]
 
-    lines += ["# Błędy, strategie i status LP", ""]
+    lines += ["## Errors, routes and solver status", ""]
     rows = []
     for scenario in results["scenarios"]:
         for experiment in ("size", "digits"):
@@ -424,13 +425,13 @@ def print_report(results):
                         strategies[r["strategy"]] = strategies.get(r["strategy"], 0) + 1
                 first = (f"{errors[0]['status']} (n={errors[0]['n']}, c={errors[0]['digits']})"
                          if errors else "")
-                rows.append([scenario, experiment, a, len(runs), len(errors),
+                rows.append([scenario, experiment, ALGORITHM_LABELS.get(a, a), len(runs), len(errors),
                              ", ".join(f"{key} {v}" for key, v in sorted(strategies.items()))
                              or "–",
                              sum(1 for r in runs if r.get("lp_optimal") is True)
                              if a not in ("KK", "GNP") else "–", first])
-    lines += _table(["scenariusz", "badanie", "algorytm", "uruchomienia", "błędy",
-                     "strategie orkiestratora", "LP z dowodem optymalności", "pierwszy błąd"],
+    lines += _table(["Scenario", "Sweep", "Algorithm", "Runs", "Errors",
+                     "Routes", "LP optimality proved", "First error"],
                     rows)
 
     text = "\n".join(lines) + "\n"
